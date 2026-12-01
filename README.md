@@ -105,6 +105,34 @@ For pagination without a filter, use:
 page := evtlog.ReadChannelEventsPaginated("System", bookmark, 25)
 ```
 
+### Read direction
+
+Reads oldest-first by default for backward compatibility. Use `OLDEST` or `NEWEST` to configure the direction explicitly:
+
+```go
+oldest := evtlog.ReadEventsDirection("System", 25, evtlog.OLDEST)
+newest := evtlog.ReadEventsDirection("System", 25, evtlog.NEWEST)
+
+filteredNewest := evtlog.ReadEventsDirection(
+    "System",
+    25,
+    evtlog.NEWEST,
+    `*[System[(EventID=7036)]]`,
+)
+```
+
+For paginated reads:
+
+```go
+page := evtlog.ReadEventsPageDirection(
+    "System",
+    25,
+    bookmark,
+    evtlog.NEWEST,
+    `*[System[(EventID=7036)]]`,
+)
+```
+
 ## API
 
 ```go
@@ -116,10 +144,21 @@ type EventLogResult struct {
     HasMore  bool
 }
 
+type ReadDirection uint32
+
+const (
+    OLDEST ReadDirection = 0
+    NEWEST ReadDirection = 1
+)
+
 func ReadChannelEvents(channelPath string, maxEvents uint32) EventLogResult
+func ReadChannelEventsDirection(channelPath string, maxEvents uint32, direction ReadDirection) EventLogResult
 func ReadEvents(channelPath string, maxEvents uint32, eventQuery ...string) EventLogResult
+func ReadEventsDirection(channelPath string, maxEvents uint32, direction ReadDirection, eventQuery ...string) EventLogResult
 func ReadEventsPage(channelPath string, maxEvents uint32, bookmark string, eventQuery ...string) EventLogResult
+func ReadEventsPageDirection(channelPath string, maxEvents uint32, bookmark string, direction ReadDirection, eventQuery ...string) EventLogResult
 func ReadChannelEventsPaginated(channelPath, bookmark string, maxEvents uint32) EventLogResult
+func ReadChannelEventsPaginatedDirection(channelPath, bookmark string, maxEvents uint32, direction ReadDirection) EventLogResult
 ```
 
 The `eventQuery` argument is optional. It is passed directly to the Windows Event Log XML query engine.

@@ -100,7 +100,7 @@ static char *renderBookmark(EVT_HANDLE hBookmark) {
     return xmlUTF8;
 }
 
-static EventLogResult readChannelEventsWithQuery(const wchar_t *channelPath, const wchar_t *eventQuery, const wchar_t *bookmarkXml, DWORD maxEvents) {
+static EventLogResult readChannelEventsWithQuery(const wchar_t *channelPath, const wchar_t *eventQuery, const wchar_t *bookmarkXml, DWORD maxEvents, DWORD direction) {
     EventLogResult result = {0};
     result.error = ERROR_SUCCESS;
 
@@ -126,7 +126,7 @@ static EventLogResult readChannelEventsWithQuery(const wchar_t *channelPath, con
         NULL,
         channelPath,
         eventQuery,
-        EvtQueryChannelPath
+        EvtQueryChannelPath | (direction == 1 ? EvtQueryReverseDirection : 0)
     );
 
     if (hResults == NULL) {
@@ -144,7 +144,8 @@ static EventLogResult readChannelEventsWithQuery(const wchar_t *channelPath, con
             return result;
         }
 
-        if (!EvtSeek(hResults, 1, hBookmark, 0, EvtSeekRelativeToBookmark)) {
+        LONG seekOffset = (direction == 1) ? -1 : 1;
+        if (!EvtSeek(hResults, seekOffset, hBookmark, 0, EvtSeekRelativeToBookmark)) {
             result.error = GetLastError();
             EvtClose(hBookmark);
             EvtClose(hResults);
@@ -289,6 +290,16 @@ import (
 	"unsafe"
 )
 
+// ReadDirection controls the order in which event log entries are read.
+type ReadDirection uint32
+
+const (
+	// OLDEST reads events beginning with the oldest entry.
+	OLDEST ReadDirection = 0
+	// NEWEST reads events beginning with the newest entry.
+	NEWEST ReadDirection = 1
+)
+
 // EventLogResult holds the event XML strings returned by the Windows event log channel.
 type EventLogResult struct {
 	Logs     []string
@@ -304,10 +315,24 @@ func ReadChannelEvents(channelPath string, maxEvents uint32) EventLogResult {
 	return ReadEvents(channelPath, maxEvents)
 }
 
+// ReadChannelEventsDirection reads up to maxEvents entries in OLDEST or NEWEST direction.
+// The optional eventQuery can be omitted, or you can provide a filter such as:
+// *[System[(EventID=7036)]]
+func ReadChannelEventsDirection(channelPath string, maxEvents uint32, direction ReadDirection) EventLogResult {
+	return ReadEventsDirection(channelPath, maxEvents, direction)
+}
+
 // ReadEvents reads up to maxEvents entries from a Windows event log channel.
 // The optional eventQuery can be omitted, or you can provide a filter such as:
 // *[System[(EventID=7036)]]
 func ReadEvents(channelPath string, maxEvents uint32, eventQuery ...string) EventLogResult {
+	return ReadEventsDirection(channelPath, maxEvents, OLDEST, eventQuery...)
+}
+
+// ReadEventsDirection reads up to maxEvents entries in OLDEST or NEWEST direction.
+// The optional eventQuery can be omitted, or you can provide a filter such as:
+// *[System[(EventID=7036)]]
+func ReadEventsDirection(channelPath string, maxEvents uint32, direction ReadDirection, eventQuery ...string) EventLogResult {
 	query := ""
 	if len(eventQuery) > 0 {
 		query = eventQuery[0]
@@ -326,11 +351,17 @@ func ReadEvents(channelPath string, maxEvents uint32, eventQuery ...string) Even
 		}
 	}
 
+	cDirection := C.DWORD(0)
+	if direction == NEWEST {
+		cDirection = C.DWORD(1)
+	}
+
 	cResult := C.readChannelEventsWithQuery(
 		(*C.wchar_t)(unsafe.Pointer(utf16Path)),
 		(*C.wchar_t)(unsafe.Pointer(utf16Query)),
 		nil,
 		C.DWORD(maxEvents),
+		cDirection,
 	)
 
 	result := EventLogResult{
@@ -365,9 +396,21 @@ func ReadChannelEventsPaginated(channelPath, bookmark string, maxEvents uint32) 
 	return ReadEventsPage(channelPath, maxEvents, bookmark)
 }
 
-// ReadEventsPage reads one page of events and returns a bookmark for the next page.
+// ReadChannelEventsPaginatedDirection reads a page in OLDEST or NEWEST direction.
+// Pass an empty bookmark to start with the first page. eventQuery is optional.
+func ReadChannelEventsPaginatedDirection(channelPath, bookmark string, maxEvents uint32, direction ReadDirection) EventLogResult {
+	return ReadEventsPageDirection(channelPath, maxEvents, bookmark, direction)
+}
+
+// ReadEventsPage reads one page of events oldest-first and returns a bookmark for the next page.
 // Pass an empty bookmark to start with the first page. eventQuery is optional.
 func ReadEventsPage(channelPath string, maxEvents uint32, bookmark string, eventQuery ...string) EventLogResult {
+	return ReadEventsPageDirection(channelPath, maxEvents, bookmark, OLDEST, eventQuery...)
+}
+
+// ReadEventsPageDirection reads one page in OLDEST or NEWEST direction.
+// Pass an empty bookmark to start with the first page. eventQuery is optional.
+func ReadEventsPageDirection(channelPath string, maxEvents uint32, bookmark string, direction ReadDirection, eventQuery ...string) EventLogResult {
 	query := ""
 	if len(eventQuery) > 0 {
 		query = eventQuery[0]
@@ -394,11 +437,17 @@ func ReadEventsPage(channelPath string, maxEvents uint32, bookmark string, event
 		}
 	}
 
+	cDirection := C.DWORD(0)
+	if direction == NEWEST {
+		cDirection = C.DWORD(1)
+	}
+
 	cResult := C.readChannelEventsWithQuery(
 		(*C.wchar_t)(unsafe.Pointer(utf16Path)),
 		(*C.wchar_t)(unsafe.Pointer(utf16Query)),
 		(*C.wchar_t)(unsafe.Pointer(utf16Bookmark)),
 		C.DWORD(maxEvents),
+		cDirection,
 	)
 
 	result := EventLogResult{
