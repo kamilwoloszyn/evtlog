@@ -100,7 +100,8 @@ static char *renderBookmark(EVT_HANDLE hBookmark) {
     return xmlUTF8;
 }
 
-static EventLogResult readChannelEventsWithQuery(const wchar_t *channelPath, const wchar_t *eventQuery, const wchar_t *bookmarkXml, DWORD maxEvents, DWORD direction) {
+// fromFile != 0 treats channelPath as the path of an exported log file (.evtx) instead of a channel name.
+static EventLogResult readChannelEventsWithQuery(const wchar_t *channelPath, const wchar_t *eventQuery, const wchar_t *bookmarkXml, DWORD maxEvents, DWORD direction, DWORD fromFile) {
     EventLogResult result = {0};
     result.error = ERROR_SUCCESS;
 
@@ -126,7 +127,7 @@ static EventLogResult readChannelEventsWithQuery(const wchar_t *channelPath, con
         NULL,
         channelPath,
         eventQuery,
-        EvtQueryChannelPath | (direction == 1 ? EvtQueryReverseDirection : 0)
+        (fromFile ? EvtQueryFilePath : EvtQueryChannelPath) | (direction == 1 ? EvtQueryReverseDirection : 0)
     );
 
     if (hResults == NULL) {
@@ -362,6 +363,7 @@ func ReadEventsDirection(channelPath string, maxEvents uint32, direction ReadDir
 		nil,
 		C.DWORD(maxEvents),
 		cDirection,
+		C.DWORD(0),
 	)
 
 	result := EventLogResult{
@@ -411,6 +413,17 @@ func ReadEventsPage(channelPath string, maxEvents uint32, bookmark string, event
 // ReadEventsPageDirection reads one page in OLDEST or NEWEST direction.
 // Pass an empty bookmark to start with the first page. eventQuery is optional.
 func ReadEventsPageDirection(channelPath string, maxEvents uint32, bookmark string, direction ReadDirection, eventQuery ...string) EventLogResult {
+	return readEventsPage(channelPath, false, maxEvents, bookmark, direction, eventQuery...)
+}
+
+// ReadFileEventsPage reads one page of events from an exported event log file (.evtx), in OLDEST
+// or NEWEST direction, and returns a bookmark for the next page. filePath must be an absolute
+// path. Pass an empty bookmark to start with the first page. eventQuery is optional.
+func ReadFileEventsPage(filePath string, maxEvents uint32, bookmark string, direction ReadDirection, eventQuery ...string) EventLogResult {
+	return readEventsPage(filePath, true, maxEvents, bookmark, direction, eventQuery...)
+}
+
+func readEventsPage(channelPath string, fromFile bool, maxEvents uint32, bookmark string, direction ReadDirection, eventQuery ...string) EventLogResult {
 	query := ""
 	if len(eventQuery) > 0 {
 		query = eventQuery[0]
@@ -442,12 +455,18 @@ func ReadEventsPageDirection(channelPath string, maxEvents uint32, bookmark stri
 		cDirection = C.DWORD(1)
 	}
 
+	cFromFile := C.DWORD(0)
+	if fromFile {
+		cFromFile = C.DWORD(1)
+	}
+
 	cResult := C.readChannelEventsWithQuery(
 		(*C.wchar_t)(unsafe.Pointer(utf16Path)),
 		(*C.wchar_t)(unsafe.Pointer(utf16Query)),
 		(*C.wchar_t)(unsafe.Pointer(utf16Bookmark)),
 		C.DWORD(maxEvents),
 		cDirection,
+		cFromFile,
 	)
 
 	result := EventLogResult{

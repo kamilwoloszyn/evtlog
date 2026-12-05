@@ -10,6 +10,7 @@ This project is intended to be imported as a library and used by other Go applic
 - Returns a Go-friendly result struct
 - Supports bookmark-based pagination
 - Supports optional Windows Event Log XML query filters
+- Reads exported event log files (`.evtx`)
 - Works with channel paths like:
   - `Microsoft-Windows-Kernel-PnP/Configuration`
   - `Application`
@@ -133,6 +134,22 @@ page := evtlog.ReadEventsPageDirection(
 )
 ```
 
+### Exported log files (.evtx)
+
+`ReadFileEventsPage` reads an exported `.evtx` file (for example one saved in Event Viewer or copied
+from another computer) with the same pagination, direction and filters. The path must be absolute.
+
+```go
+bookmark := ""
+for {
+    page := evtlog.ReadFileEventsPage(`C:\logs\Security.evtx`, 100, bookmark, evtlog.OLDEST)
+    if page.Error != 0 || !page.HasMore {
+        break
+    }
+    bookmark = page.Bookmark
+}
+```
+
 ## API
 
 ```go
@@ -159,6 +176,7 @@ func ReadEventsPage(channelPath string, maxEvents uint32, bookmark string, event
 func ReadEventsPageDirection(channelPath string, maxEvents uint32, bookmark string, direction ReadDirection, eventQuery ...string) EventLogResult
 func ReadChannelEventsPaginated(channelPath, bookmark string, maxEvents uint32) EventLogResult
 func ReadChannelEventsPaginatedDirection(channelPath, bookmark string, maxEvents uint32, direction ReadDirection) EventLogResult
+func ReadFileEventsPage(filePath string, maxEvents uint32, bookmark string, direction ReadDirection, eventQuery ...string) EventLogResult
 ```
 
 The `eventQuery` argument is optional. It is passed directly to the Windows Event Log XML query engine.
